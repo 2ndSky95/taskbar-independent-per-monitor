@@ -1,5 +1,66 @@
 # Änderungen – Taskbar Monitor Pins
 
+## 1.7.3 – 16./17.12.2026 (im Katalog seit 18.12.2026, PR ramensoftware/windhawk-mods#8858)
+- **Pin kommt nach dem Schließen des Fensters zurück** (Issue 2ndSky95/taskbar-independent-per-monitor#3,
+  softraider, Build 26300): Mit „Animation · Gleiten“ übersprang `ExitAnim_hook` die Ausblend-Animation des alten
+  Buttons immer, wenn Fenster↔Pin wechselten. Beim Schließen des letzten Fensters zeigt die Taskleiste den Pin aber
+  erst nach dem Ende dieser Animation → Pin blieb weg bis zum Neuladen. Jetzt wird nur noch übersprungen, wenn der
+  neue Button schon erschienen ist (`g_swapShownTick`, gesetzt in `Entrance_hook`), also beim Wechsel Pin→Fenster.
+  Beim Schließen läuft die normale Animation, danach erscheint der Pin.
+- **Übergangslösung für ramensoftware/windhawk-mods#7900 entfernt** (Merkliste Punkt 1, Zusage aus PR #7901):
+  m417z hat den Fehler in „Disable grouping on the taskbar“ 1.3.13 (12.12.2026, PR #8603) behoben. Weg sind
+  Startmenü-Suche (`FindStartMenuLink`, `StartMenuLinkForWindowId`, `StartMenuPidlForWindow`, `FileAppId`,
+  `KnownFolder`), der Austausch in `PinModify_hook`/`PinTrusted_hook`, `g_jumpWinId` und der Readme-Absatz in 5 Sprachen.
+- **UWP-Apps in „Apps auf allen Taskleisten“** (Merkliste Punkt 5, Zusage aus PR #5773): War eine UWP-App beim
+  Start-Abgleich oder bei einer Einstellungsänderung minimiert, fehlte ihr CoreWindow, und `IsExemptWindow` konnte
+  sie nicht erkennen (Ergebnis absichtlich nicht gemerkt). Der Button blieb dann bis zum nächsten Monitorwechsel nur
+  auf dem eigenen Monitor. Jetzt prüft `FrameTimerProc` (läuft ohnehin alle 500 ms, solange UWP-Fenster da sind)
+  solche Fenster nach: Ist das CoreWindow zurück und steht die App in der Liste, wird das Fenster neu verteilt
+  (`ExemptCheckDue` → `QueueReeval`). Getestet 16.12.2026 auf Tiny11 mit der Einstellungen-App.
+- **ARM64** (Merkliste Punkt 4, Zusage aus #6301): Praxistest in VM 242
+  (Tiny11 ARM64, Build 26300, 4 Bildschirme, 16.12.2026): Anheften/Lösen nur auf einer Leiste per Sprungliste,
+  Pin bleibt nach Schließen des Fensters (Issue-3-Fall), Stresstest 20 Züge – 0 Fehler, kein Explorer-Absturz.
+  Korrektur beim Einreichen (17.12.2026): `@architecture x86-64` heißt bei Windhawk schon „x64 und ARM64“
+  (`extract_mod_symbols.py`), die Mod lief also schon vorher auf ARM64. Die zusätzliche Zeile `arm64` ließ den Check
+  „Manual review“ fehlschlagen und ist wieder raus.
+- **KI-Review 1 (17.12.2026): keine Pflichtpunkte.** Freiwilliger Hinweis umgesetzt (Sky: „ja“): Readme in 5 Sprachen
+  „Mit *Disable grouping on the taskbar* Version 1.3.13 oder neuer verwenden“ (ältere bringen den #7900-Fehler zurück).
+- **„Zusätzlich anheften“ bei langsamem Klick** (Nachtest 17.12.2026 gefunden, Fehler schon in 1.7.2): Lagen zwischen
+  Öffnen der Sprungliste und Klick auf „An Taskleiste anheften“ mehr als 10 s, wurde die App zwar auf dieser Leiste
+  angeheftet, das anschließende Lösen des alten Eintrags (Teil von Windows’ eigenem Anheften) aber als „nur hier
+  lösen“ behandelt → Pin sofort wieder weg. Ursache: Anheften prüfte 10 s, Lösen 20 s. Jetzt gilt für beide dieselbe
+  Grenze `kJumpListMs` (60 s). Getestet mit 30 s Wartezeit auf Tiny10, Tiny11 und ARM64 (Anheften, Schließen, Lösen).
+- **Strenge Prüfung Runde 1 (17.12.2026):**
+  - „Nur hier lösen“ prüft jetzt, ob die gelöste App die der Sprungliste ist (`HandleUnpinOne`). Vorher konnte
+    das Lösen einer anderen App (z. B. Startmenü, oder Windows räumt beim Anheften doppelte Einträge auf) kurz nach
+    dem Öffnen einer Sprungliste stattdessen deren App von einer Leiste nehmen. Ohne App-Kennung (so fragt die
+    Sprungliste selbst oft an) bleibt es wie bisher.
+  - Auch „Anheften am Fenster-Button“ mit „Disable grouping“ und der Ersatzweg in `EnumPinned_hook` nutzen
+    `kJumpListMs`. `ActionMonitor` bleibt absichtlich bei 20 s (Kommentar erklärt warum).
+  - `NoteSwap()` statt Komma-Ausdruck an vier Stellen, veralteter Kommentar zum #7900-Abschnitt ersetzt,
+    Readme: „Windows 10 oder 11 (x64 oder ARM64)“ in allen 5 Sprachen.
+  - Getestet: Tiny11 und Tiny10 fremde App (Antwort „normal lösen“, Pins bleiben), Lösen ohne/mit App-Kennung,
+    zusätzlich Anheften langsam, Notepad (UWP) und Zeichentabelle.
+- **Strenge Prüfung Runde 2 (17.12.2026):**
+  - Die Mod merkt jetzt, wann die Sprungliste geschlossen wird (Vordergrundfenster von ShellExperienceHost;
+    unter Windows 10 bleibt sie nach einem Klick versteckt im Vordergrund → zusätzlich DWM „cloaked“ prüfen,
+    `-ldwmapi`). Anfragen zählen nur, solange sie offen ist oder bis 5 s danach (`JumpRecent`). Vorher: Lösen
+    im Startmenü bis 60 s nach Schließen der Sprungliste derselben App hat sie stattdessen auf einer weiteren
+    Leiste angeheftet (in der VM nachgestellt). Deckt auch Squirrel-Apps (Discord) und unnötiges Speichern ab.
+    Wird das Fenster nie erkannt, gilt wie bisher nur `kJumpListMs`.
+  - Windows 10: zweite Hälfte des zusätzlichen Anheftens wird auch ohne App-Kennung geschluckt.
+  - UWP-Merkliste (`g_exemptCache`) vergisst geschlossene Fenster (`ExemptForget`).
+  - Readme: „Windows 10 (x64) oder Windows 11 (x64 oder ARM64)“ (Win10 ARM64 nicht getestet).
+  - Getestet: Tiny11, Tiny10 (Fehlerfall nach ESC und nach Klick, langsam anheften/lösen 30–45 s), ARM64
+    (Liste 28 s offen, dann Fehlerfall).
+- **Strenge Prüfung Runde 3 (17.12.2026):**
+  - Sprunglisten-Fenster wird erst übernommen, wenn es sichtbar und nicht versteckt ist (`IsShownWindow`):
+    Windows 10 benutzt das versteckte Fenster der vorigen Liste wieder → eine langsam öffnende Liste galt
+    sonst sofort als geschlossen (dann nur 5 s statt 60 s).
+  - `ActionMonitor` nutzt `JumpRecent()`: ein neuer Pin aus dem Startmenü kurz nach dem Schließen einer
+    Sprungliste landet auf der Leiste unter dem Mauszeiger, nicht auf der der Sprungliste (Fehler seit 1.7.2).
+  - Überflüssiges `Lower()` entfernt, Datum der Überschrift.
+
 ## 1.7.2 – 24.11.2026 (im Katalog seit 25.11.2026, PR #7901)
 - **Kein kaputter Pin mehr beim Anheften am Fenster** (Testbericht von mrsprinkles, ramensoftware/windhawk-mods#7783):
   Mit „Disable grouping on the taskbar“ bekam ein Pin, der über die Sprungliste eines Fenster-Buttons angeheftet
